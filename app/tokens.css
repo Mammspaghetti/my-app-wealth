@@ -1,0 +1,48 @@
+/*
+ * Jetons du thème : seul fichier où une couleur est écrite en dur.
+ * Sombre par défaut ; le clair est posé par <html data-theme="light">.
+ */
+:root {
+  color-scheme: dark;
+  --bg: #0a0e15;
+  --surface: #10161f;
+  --surface-2: #171f2b;
+  --ink: #e7edf5;
+  --ink-2: #a9b5c6;
+  --ink-3: #78869a;
+  --hair: #202a39;
+  --hair-strong: #2e3a4d;
+  --accent: #8ba3c7;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
+  --on-accent: #0b1220;
+  --loss: #e0847c;
+  /* Couleurs des groupes : sourdes, et validées pour le daltonisme. */
+  --c-banques: #328a5c;
+  --c-mobilier: #c99247;
+  --c-actions: #6a86c8;
+  --c-none: #64748b;
+
+  --radius: 10px;
+  --radius-sm: 7px;
+  --radius-xs: 4px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --surface-2: #eef1f6;
+  --ink: #0f172a;
+  --ink-2: #475569;
+  --ink-3: #64748b;
+  --hair: #e0e5ed;
+  --hair-strong: #c9d1dd;
+  --accent: #2f4b73;
+  --on-accent: #ffffff;
+  --loss: #b03a34;
+  --c-banques: #2e7d52;
+  --c-mobilier: #c28534;
+  --c-actions: #4c6fae;
+  --c-none: #94a3b8;
+}

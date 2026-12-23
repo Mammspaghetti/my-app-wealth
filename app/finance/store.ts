@@ -1,0 +1,283 @@
+import { useSyncExternalStore } from "react";
+import { GROUPS, type GroupId } from "./groups";
+
+/** Un compte. Sans `group`, il reste à classer (ancienne saisie). */
+export type Column = {
+  id: string;
+  name: string;
+  group?: GroupId;
+  /** Part du Compte 1, de 0 à 100 ; le reste revient au Compte 2. */
+  share?: number;
+  /** Sous-groupe du compte, par exemple « PEA ». */
+  sub?: string;
+};
+
+export type SubGroup = {
+  id: string;
+  group: GroupId;
+  name: string;
+  /** Part du Compte 1, commune à toutes les lignes du sous-groupe. */
+  share?: number;
+  collapsed?: boolean;
+};
+
+export type Sheet = {
+  /** Premier mois affiché, encodé en `année * 12 + mois` (mois de 0 à 11). */
+  firstMonth: number;
+  /** Nombre de mois consécutifs ; 0 tant qu'aucun mois de départ n'est choisi. */
+  monthCount: number;
+  columns: Column[];
+  /** Noms des deux personnes ; vide tant qu'ils ne sont pas changés. */
+  owners: string[];
+  subgroups: SubGroup[];
+  /** Nom et état (réduit ou détaillé) de chaque groupe. */
+  groups: Partial<Record<GroupId, { name?: string; collapsed?: boolean }>>;
+  /** Valeurs saisies, indexées par `cellKey`. */
+  values: Record<string, string>;
+  /** Posé à l'affichage du bilan d'une personne (voir `viewSheet`), jamais enregistré. */
+  viewer?: 0 | 1;
+};
+
+const STORAGE_KEY = "my-app-wealth:sheet";
+
+const EMPTY_SHEET: Sheet = {
+  firstMonth: 0,
+  monthCount: 0,
+  columns: [],
+  owners: [],
+  subgroups: [],
+  groups: {},
+  values: {},
+};
+
+// La clé dépend du mois réel et non du numéro de ligne : ajouter un mois
+// au-dessus ne décale donc aucune valeur.
+export const cellKey = (month: number, columnId: string) =>
+  `${month}:${columnId}`;
+
+type LegacyColumn = Column & { color?: string };
+type LegacySheet = Omit<Sheet, "columns" | "groups"> & {
+  columns: LegacyColumn[];
+  groups?: Record<string, { name?: string; collapsed?: boolean }>;
+};
+
+/**
+ * Convertit les anciens groupes de couleur. Le vert devient « Banques » ; les
+ * autres sont reconnus à leur nom, sinon le compte reste à classer.
+ */
+function migrate(saved: LegacySheet): Sheet {
+  const guess = (color: string): GroupId | undefined => {
+    const name = saved.groups?.[color]?.name ?? "";
+    if (/banque/i.test(name)) return "banques";
+    if (/mobili|immo/i.test(name)) return "mobilier";
+    if (/action|pea/i.test(name)) return "actions";
+    return color === "green" ? "banques" : undefined;
+  };
+  return {
+    ...saved,
+    columns: saved.columns.map(({ color, ...column }) =>
+      color ? { ...column, group: guess(color) } : column,
+    ),
+    groups: Object.fromEntries(
+      GROUPS.flatMap(({ id }) =>
+        saved.groups?.[id] ? [[id, saved.groups[id]]] : [],
+      ),
+    ),
+  };
+}
+
+/*
+ * La référence est le fichier tenu par `/api/sheet`. `localStorage` garde une
+ * copie de secours, pour ne rien perdre si un enregistrement échoue.
+ */
+const API = "/api/sheet";
+/** Révision sur laquelle reposent des changements pas encore enregistrés. */
+const PENDING_KEY = `${STORAGE_KEY}:pending`;
+/** Dernière révision confirmée ; prévient aussi les autres onglets. */
+const REVISION_KEY = `${STORAGE_KEY}:revision`;
+const BACKUP_KEY = `${STORAGE_KEY}:backup`;
+
+export type SyncStatus =
+  | "loading"
+  | "saving"
+  | "saved"
+  | "conflict"
+  | "save-error"
+  | "load-error";
+
+let cache: Sheet | null = null;
+let status: SyncStatus = "loading";
+let revision = 0;
+let dirty = false;
+let saving = false;
+const listeners = new Set<() => void>();
+
+const emit = () => listeners.forEach((listener) => listener());
+
+function setStatus(next: SyncStatus) {
+  status = next;
+  emit();
+}
+
+/** La copie de secours est un confort : son échec ne bloque rien. */
+function local<T>(action: () => T): T | null {
+  try {
+    return action();
+  } catch {
+    return null;
+  }
+}
+
+const localSheet = () =>
+  local(() => {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? migrate({ ...EMPTY_SHEET, ...JSON.parse(raw) }) : null;
+  });
+
+function mirror() {
+  local(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(cache)));
+}
+
+function confirmed(next: number) {
+  revision = next;
+  local(() => {
+    localStorage.setItem(REVISION_KEY, String(next));
+    if (!dirty) localStorage.removeItem(PENDING_KEY);
+  });
+}
+
+/** Met de côté la copie locale avant de la remplacer par la version du fichier. */
+function adopt(saved: { revision: number; sheet: LegacySheet }) {
+  cache = migrate({ ...EMPTY_SHEET, ...saved.sheet });
+  dirty = false;
+  confirmed(saved.revision);
+  mirror();
+}
+
+export async function refresh() {
+  if (dirty || saving) return;
+  try {
+    const response = await fetch(API, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const saved = await response.json();
+    // Une saisie faite pendant la lecture l'emporte.
+    if (dirty || saving) return;
+
+    const copy = localSheet();
+    const pending = local(() => localStorage.getItem(PENDING_KEY));
+    const neverSynced = local(() => localStorage.getItem(REVISION_KEY)) === null;
+    const hasData = copy !== null && copy.monthCount > 0;
+
+    // Fichier encore vide (première fois), ou changements restés en attente.
+    if (hasData && (!saved.sheet || pending === String(saved.revision))) {
+      cache = copy;
+      revision = saved.revision;
+      dirty = true;
+      emit();
+      void save();
+      return;
+    }
+    if (hasData && (pending !== null || neverSynced))
+      local(() => localStorage.setItem(BACKUP_KEY, JSON.stringify(copy)));
+
+    if (saved.sheet) adopt(saved);
+    else {
+      cache = EMPTY_SHEET;
+      revision = saved.revision;
+    }
+    setStatus("saved");
+  } catch (error) {
+    console.warn("Impossible de lire les données", error);
+    if (!cache) setStatus("load-error");
+  }
+}
+
+/** Un seul envoi à la fois ; les saisies faites entre-temps partent ensuite. */
+export async function save() {
+  if (saving) return;
+  saving = true;
+  setStatus("saving");
+  let result: SyncStatus = "saved";
+  try {
+    while (dirty) {
+      dirty = false;
+      const body = JSON.stringify({ revision, sheet: cache });
+      const response = await fetch(API, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body,
+        // Termine l'envoi si la page se ferme (limité à 64 Ko par le navigateur).
+        keepalive: body.length < 30_000,
+      });
+      if (response.status === 409) {
+        // Modifié ailleurs : on garde la version du fichier, et la nôtre à côté.
+        local(() => localStorage.setItem(BACKUP_KEY, JSON.stringify(cache)));
+        adopt(await response.json());
+        result = "conflict";
+      } else if (response.ok) {
+        confirmed((await response.json()).revision);
+      } else {
+        throw new Error(`HTTP ${response.status}`);
+      }
+    }
+  } catch (error) {
+    console.warn("Impossible d'enregistrer le tableau", error);
+    dirty = true;
+    result = "save-error";
+  }
+  saving = false;
+  setStatus(result);
+}
+
+export function updateSheet(change: (sheet: Sheet) => Sheet) {
+  if (!cache) return;
+  cache = change(cache);
+  dirty = true;
+  local(() => {
+    if (localStorage.getItem(PENDING_KEY) === null)
+      localStorage.setItem(PENDING_KEY, String(revision));
+  });
+  mirror();
+  emit();
+  void save();
+}
+
+function onStorage(event: StorageEvent) {
+  if (event.key === REVISION_KEY) void refresh();
+}
+
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (dirty || saving) event.preventDefault();
+}
+
+function subscribe(listener: () => void) {
+  if (listeners.size === 0) {
+    window.addEventListener("focus", refresh);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    void refresh();
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size > 0) return;
+    window.removeEventListener("focus", refresh);
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener("beforeunload", onBeforeUnload);
+  };
+}
+
+/** Renvoie `null` tant que les données ne sont pas lues. */
+export const useSheet = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => cache,
+    () => null,
+  );
+
+export const useSyncStatus = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => status,
+    () => "loading" as const,
+  );
