@@ -23,9 +23,12 @@ export function SaveStatus() {
   return (
     <p
       role="status"
-      className={`ml-auto flex items-center gap-2 text-xs ${failed || status === "conflict" ? "text-negative" : "text-muted"}`}
+      className={`ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 text-xs ${failed || status === "conflict" ? "text-negative" : "text-muted"}`}
     >
-      {LABELS[status]}
+      {/* Sur téléphone, la place est aux boutons. */}
+      <span className={status === "saved" && process.env.NEXT_PUBLIC_STORAGE === "browser" ? "max-md:sr-only" : ""}>
+        {LABELS[status]}
+      </span>
       {failed && (
         <button className="ghost py-0.5 text-xs" type="button" onClick={() => void save()}>
           Réessayer

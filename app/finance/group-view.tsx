@@ -63,7 +63,11 @@ export function GroupView({ id }: { id: GroupId }) {
           <>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {stats.map((stat) => (
-                <section key={stat.label} className="card">
+                <section
+                  key={stat.label}
+                  // Sur téléphone, seule l’évolution n’est pas déjà dans la liste.
+                  className={`card ${stat.label === "Évolution" ? "" : "max-md:hidden"}`}
+                >
                   <h2 className="eyebrow">{stat.label}</h2>
                   <div className="num mt-2 text-xl">{stat.value}</div>
                 </section>

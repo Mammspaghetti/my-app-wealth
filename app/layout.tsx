@@ -40,7 +40,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <header className="topbar">
           <ThemeToggle />
           <span className="brand max-sm:hidden">Mes finances</span>
-          <Nav />
+          {/* Sur téléphone, les onglets passent sur leur propre ligne. */}
+          <div className="flex min-w-0 max-md:order-last max-md:w-full">
+            <Nav />
+          </div>
           <SaveStatus />
         </header>
         <div className="mx-auto flex w-full max-w-[1760px] flex-col gap-4 px-4 pt-4 lg:flex-row lg:items-start lg:pt-0">

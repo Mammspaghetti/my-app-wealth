@@ -7,12 +7,14 @@ import { addExtra, addLine, lastBudgetId, removeExtra, removeLine, updateExtra, 
 import { setValue } from "../finance/actions";
 import { Comparisons } from "../finance/comparisons";
 import { Amount } from "../finance/figures";
-import { MonthSelect, useMonth } from "../finance/month";
+import { MonthNav } from "../finance/mobile-month";
+import { MonthSelect, setMonth, useMonth } from "../finance/month";
 import { monthLabel } from "../finance/months";
 import { MonthGrid } from "../finance/monthly-table";
 import { OwnerControl } from "../finance/owner-control";
 import { OWNERS, ownerName, type Owner } from "../finance/owners";
 import { SheetGate } from "../finance/sheet-gate";
+import { monthsOf } from "../finance/totals";
 import { cellKey, useSheet, type BudgetLine, type Sheet } from "../finance/store";
 import { percentFor, useViewer } from "../finance/view";
 
@@ -167,7 +169,7 @@ function Row({
   return (
     <li className={ROW}>
       <input
-        className="control min-w-40 flex-1"
+        className="control min-w-40 flex-1 max-md:basis-full"
         aria-label="Libellé"
         placeholder={hint}
         autoFocus={focus}
@@ -188,14 +190,15 @@ function Row({
         badge
       )}
       <input
-        className="control num w-32 text-right"
+        className="control num w-32 text-right max-md:min-w-0 max-md:flex-1"
+        inputMode="decimal"
         aria-label={`Montant de ${label}`}
         aria-invalid={parseAmount(amount) === null}
         placeholder={placeholder}
         value={amount}
         onChange={(event) => onAmount(event.target.value)}
       />
-      <div className="w-36 [&>div]:p-0">
+      <div className="w-36 max-md:order-last max-md:w-full [&>div]:p-0">
         <OwnerControl sheet={sheet} name={name} share={share ?? 100} onChange={onShare} />
       </div>
       <button
@@ -354,6 +357,37 @@ function Budget() {
         <div className="card-head">
           <h2 className="eyebrow">Récapitulatif</h2>
         </div>
+        {/* Sur téléphone : un résultat par mois au lieu du tableau. */}
+        <div className="md:hidden">
+          <MonthNav sheet={{ ...sheet, viewer: viewer ?? undefined }} />
+          <ul>
+            {monthsOf(sheet).map((m) => {
+              const row = balanceOf(sheet, m, viewer);
+              return (
+                <li key={m} className="border-b border-line">
+                  <button
+                    className={`w-full py-2 text-left ${m === month ? "text-accent" : ""}`}
+                    type="button"
+                    aria-pressed={m === month}
+                    onClick={() => setMonth(m)}
+                  >
+                    <span className="flex justify-between font-semibold">
+                      {monthLabel(m)}
+                      <span className="num">
+                        <Amount cents={row.rest} />
+                      </span>
+                    </span>
+                    <span className="num flex justify-between text-xs text-muted">
+                      <span>Revenus <Amount cents={row.income} /></span>
+                      <span>Dépenses <Amount cents={row.expense} /></span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        <div className="max-md:hidden">
         <MonthGrid
           sheet={{ ...sheet, viewer: viewer ?? undefined }}
           head={
@@ -391,6 +425,7 @@ function Budget() {
             );
           }}
         />
+        </div>
         <p className="mt-2 text-xs text-muted">
           Les totaux comprennent les lignes ponctuelles du mois.
         </p>

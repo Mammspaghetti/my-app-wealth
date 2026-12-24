@@ -7,6 +7,7 @@ import { parseAmount } from "./amounts";
 import { Amount, Variation } from "./figures";
 import { columnsOf, GROUPS, groupName, linesOf, looseOf, subGroupsOf, type Group } from "./groups";
 import { AccountHeader, GroupHeader, SubGroupHeader } from "./headers";
+import { MobileMonth } from "./mobile-month";
 import { setMonth, useMonth } from "./month";
 import { currentMonth, monthLabel } from "./months";
 import { ownedBy, OWNERS, ownerName } from "./owners";
@@ -175,6 +176,9 @@ export function OverviewTable({ sheet }: { sheet: Sheet }) {
   const rowSpan = detailed.length > 0 ? 2 : 1;
 
   return (
+    <>
+    <MobileMonth sheet={sheet} />
+    <div className="max-md:hidden">
     <MonthGrid
       sheet={sheet}
       head={
@@ -284,6 +288,8 @@ export function OverviewTable({ sheet }: { sheet: Sheet }) {
         </>
       )}
     />
+    </div>
+    </>
   );
 }
 
@@ -298,6 +304,9 @@ export function GroupTable({ sheet, group }: { sheet: Sheet; group: Group }) {
   const rowSpan = subs.some((s) => s.open) ? 2 : 1;
 
   return (
+    <>
+    <MobileMonth sheet={sheet} groups={[group]} />
+    <div className="max-md:hidden">
     <MonthGrid
       sheet={sheet}
       head={
@@ -392,5 +401,7 @@ export function GroupTable({ sheet, group }: { sheet: Sheet; group: Group }) {
         </>
       )}
     />
+    </div>
+    </>
   );
 }

@@ -291,6 +291,42 @@ body {
   }
 }
 
+/* Téléphone : hors calque, pour l'emporter sur les tailles par défaut. */
+@media (max-width: 767px) {
+  .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .card {
+    padding: 14px;
+  }
+  .card-head {
+    margin: 0 -14px 12px;
+    padding: 0 14px 10px;
+  }
+  .btn,
+  .ghost,
+  .view-tab {
+    min-height: 40px;
+  }
+  /* Les cinq onglets tiennent dans la largeur. */
+  .view-tabs {
+    width: 100%;
+  }
+  .view-tab {
+    flex: 1 0 auto;
+    padding: 6px 5px;
+    font-size: 12px;
+  }
+  /* En dessous de 16 px, iOS zoome à chaque saisie. */
+  input,
+  select {
+    font-size: 16px !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

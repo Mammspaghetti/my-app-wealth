@@ -23,7 +23,7 @@ function BalanceCard({ sheet, owner }: { sheet: Sheet; owner: Viewer }) {
   const cents = amountOf(sheet.columns);
 
   return (
-    <section className={`card px-4 py-3 ${selected ? "border-accent" : ""}`}>
+    <section className={`card px-4 py-3 ${selected ? "border-accent" : "max-lg:hidden"}`}>
       <div className="flex items-center justify-between gap-2">
         {owner === null ? (
           <h2 className="eyebrow">Foyer</h2>
@@ -63,7 +63,7 @@ function BalanceCard({ sheet, owner }: { sheet: Sheet; owner: Viewer }) {
             : ownerVariation(sheet, month, sheet.columns, owner, back)
         }
       />
-      <ul className="mt-2 border-t border-line pt-2 text-xs">
+      <ul className="mt-2 border-t border-line pt-2 text-xs max-lg:hidden">
         {GROUPS.map((group) => (
           <li key={group.id} className="flex items-center gap-2 py-0.5">
             <span className={`size-2 rounded-xs ${group.dot}`} />
@@ -80,14 +80,29 @@ function BalanceCard({ sheet, owner }: { sheet: Sheet; owner: Viewer }) {
 
 export function Sidebar() {
   const sheet = useSheet();
+  const viewer = useViewer();
   if (!sheet || sheet.monthCount === 0) return null;
 
   return (
     <aside
       aria-label="Bilans"
-      className="grid content-start gap-3 sm:grid-cols-3 lg:sticky lg:top-[58px] lg:max-h-[calc(100vh-58px)] lg:w-72 lg:shrink-0 lg:grid-cols-1 lg:overflow-y-auto lg:border-r lg:border-line lg:py-6 lg:pr-4"
+      className="grid content-start gap-3 lg:sticky lg:top-[58px] lg:max-h-[calc(100vh-58px)] lg:w-72 lg:shrink-0 lg:grid-cols-1 lg:overflow-y-auto lg:border-r lg:border-line lg:py-6 lg:pr-4"
     >
-      <label className="flex flex-col gap-1 sm:col-span-3 lg:col-span-1">
+      {/* Petit écran : on choisit la personne, une seule carte s'affiche. */}
+      <div className="view-tabs lg:hidden" role="group" aria-label="Bilan affiché">
+        {[null, ...OWNERS].map((owner) => (
+          <button
+            key={String(owner)}
+            className="view-tab flex-1 cursor-pointer"
+            type="button"
+            aria-pressed={viewer === owner}
+            onClick={() => setViewer(owner)}
+          >
+            {owner === null ? "Foyer" : ownerName(sheet, owner)}
+          </button>
+        ))}
+      </div>
+      <label className="flex flex-col gap-1 max-lg:hidden">
         <span className="eyebrow">Mois affiché</span>
         <MonthSelect sheet={sheet} />
       </label>

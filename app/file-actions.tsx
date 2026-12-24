@@ -28,7 +28,7 @@ export function FileActions() {
 
   return (
     <>
-      <label className="ghost cursor-pointer py-0.5 text-xs focus-within:outline-2">
+      <label className="ghost inline-flex cursor-pointer items-center py-0.5 text-xs focus-within:outline-2">
         Importer
         <input
           className="sr-only"

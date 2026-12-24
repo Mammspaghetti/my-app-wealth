@@ -23,7 +23,7 @@ export function Overview() {
         return (
           <>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <section className="card">
+              <section className="card max-md:hidden">
                 <h2 className="eyebrow">Total · {monthLabel(month)}</h2>
                 <p className="num mt-2 text-3xl">
                   <Amount cents={total} />
@@ -51,10 +51,12 @@ export function Overview() {
                         : ""}
                       Détail →
                     </p>
-                    <Comparisons
-                      month={month}
-                      variation={(back) => variationOf(sheet, month, columns, back)}
-                    />
+                    <div className="max-md:hidden">
+                      <Comparisons
+                        month={month}
+                        variation={(back) => variationOf(sheet, month, columns, back)}
+                      />
+                    </div>
                   </Link>
                 );
               })}
