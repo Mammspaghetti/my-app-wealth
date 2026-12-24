@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { GROUPS, type GroupId } from "./groups";
+import { isVault, newSecret, open, seal, unlock, type Secret } from "./vault";
 
 /** Un compte. Sans `group`, il reste à classer (ancienne saisie). */
 export type Column = {
@@ -23,6 +24,8 @@ export type SubGroup = {
 
 /** Revenu ou dépense constante ; ses montants sont dans `values`. */
 export type BudgetLine = {
+  /** Dépense payée une fois par an : le montant saisi compte pour 1/12 par mois. */
+  yearly?: boolean;
   id: string;
   kind: "income" | "expense";
   name: string;
@@ -107,7 +110,7 @@ function migrate(saved: LegacySheet): Sheet {
  * copie de secours, pour ne rien perdre si un enregistrement échoue.
  *
  * Sur le site statique (GitHub Pages) il n'y a pas de serveur : `localStorage`
- * est alors le seul stockage.
+ * est alors le seul stockage, chiffré avec le mot de passe (voir `vault.ts`).
  */
 const BROWSER_ONLY = process.env.NEXT_PUBLIC_STORAGE === "browser";
 const API = "/api/sheet";
@@ -131,6 +134,8 @@ let status: SyncStatus = "loading";
 let revision = 0;
 let dirty = false;
 let saving = false;
+/** Site en ligne : clé du coffre, gardée en mémoire seulement. */
+let secret: Secret | null = null;
 const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach((listener) => listener());
@@ -147,6 +152,64 @@ function local<T>(action: () => T): T | null {
   } catch {
     return null;
   }
+}
+
+const stored = () => local(() => localStorage.getItem(STORAGE_KEY));
+
+const fromText = (text: string): Sheet =>
+  migrate({ ...EMPTY_SHEET, ...JSON.parse(text) });
+
+/** Vrai si un mot de passe a déjà été choisi dans ce navigateur. */
+export const hasVault = () => isVault(stored() ?? "");
+
+/** Lit un `sheet.json` choisi par l'utilisateur ; `null` s'il n'en est pas un. */
+export function parseSheetFile(text: string): Sheet | null {
+  try {
+    const data = JSON.parse(text);
+    const sheet = data?.sheet ?? data;
+    const valid =
+      typeof sheet?.firstMonth === "number" &&
+      typeof sheet.monthCount === "number" &&
+      Array.isArray(sheet.columns) &&
+      typeof sheet.values === "object";
+    return valid ? migrate({ ...EMPTY_SHEET, ...sheet, viewer: undefined }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Même format que `data/sheet.json`, qu'il peut donc remplacer. */
+export const exportText = () =>
+  JSON.stringify({ revision: 1, sheet: cache }, null, 2);
+
+/** Efface les données de ce navigateur (mot de passe oublié). */
+export function forget() {
+  local(() => localStorage.removeItem(STORAGE_KEY));
+}
+
+/** Ouvre le coffre, ou le crée à la première visite. */
+async function openVault(password: string, imported: Sheet | null) {
+  const raw = stored();
+  if (raw && isVault(raw)) {
+    const opened = await unlock(password, raw);
+    if (!opened) return "Mot de passe incorrect.";
+    secret = opened.secret;
+    cache = fromText(opened.text);
+  } else {
+    const sheet = imported ?? localSheet() ?? EMPTY_SHEET;
+    const created = await newSecret(password);
+    const sealed = await seal(created, JSON.stringify(sheet));
+    const written = local(() => {
+      localStorage.setItem(STORAGE_KEY, sealed);
+      return true;
+    });
+    if (!written) return "Ce navigateur refuse d’enregistrer les données.";
+    secret = created;
+    cache = sheet;
+  }
+  dirty = false;
+  setStatus("saved");
+  return null;
 }
 
 const localSheet = () =>
@@ -194,8 +257,12 @@ function lock() {
   setStatus("locked");
 }
 
-/** Renvoie un message d'erreur, ou `null` si la connexion a réussi. */
-export async function signIn(password: string) {
+/**
+ * Renvoie un message d'erreur, ou `null` si la connexion a réussi. `imported`
+ * ne sert qu'à la première visite du site en ligne.
+ */
+export async function signIn(password: string, imported: Sheet | null = null) {
+  if (BROWSER_ONLY) return openVault(password, imported);
   try {
     const response = await fetch("/api/auth", {
       method: "POST",
@@ -217,6 +284,11 @@ export async function signIn(password: string) {
 }
 
 export async function signOut() {
+  if (BROWSER_ONLY) {
+    secret = null;
+    cache = null;
+    return setStatus("locked");
+  }
   await fetch("/api/auth", { method: "DELETE" });
   lock();
 }
@@ -224,7 +296,15 @@ export async function signOut() {
 export async function refresh() {
   if (dirty || saving) return;
   if (BROWSER_ONLY) {
-    cache = localSheet() ?? EMPTY_SHEET;
+    const text = secret && (await open(secret, stored() ?? ""));
+    // Pas encore connecté, ou données effacées depuis un autre onglet.
+    if (text === null) {
+      secret = null;
+      cache = null;
+      return setStatus("locked");
+    }
+    if (dirty || saving) return;
+    cache = fromText(text);
     setStatus("saved");
     return;
   }
@@ -265,14 +345,30 @@ export async function refresh() {
   }
 }
 
+async function saveVault() {
+  if (!secret) return;
+  const current = secret;
+  saving = true;
+  setStatus("saving");
+  let result: SyncStatus = "saved";
+  try {
+    while (dirty) {
+      dirty = false;
+      localStorage.setItem(STORAGE_KEY, await seal(current, JSON.stringify(cache)));
+    }
+  } catch (error) {
+    console.warn("Impossible d'enregistrer le tableau", error);
+    dirty = true;
+    result = "save-error";
+  }
+  saving = false;
+  setStatus(result);
+}
+
 /** Un seul envoi à la fois ; les saisies faites entre-temps partent ensuite. */
 export async function save() {
-  if (BROWSER_ONLY) {
-    dirty = !mirror();
-    setStatus(dirty ? "save-error" : "saved");
-    return;
-  }
   if (saving) return;
+  if (BROWSER_ONLY) return saveVault();
   saving = true;
   setStatus("saving");
   let result: SyncStatus = "saved";
@@ -316,6 +412,8 @@ export function updateSheet(change: (sheet: Sheet) => Sheet) {
   cache = change(cache);
   dirty = true;
   if (BROWSER_ONLY) {
+    // Affichage immédiat : le chiffrement, lui, prend un instant.
+    emit();
     void save();
     return;
   }

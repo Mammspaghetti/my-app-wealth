@@ -29,13 +29,17 @@ function toCents(text: string, kind: Kind) {
   return kind === "expense" ? Math.abs(cents) : cents;
 }
 
-export const lineCents = (
+/** Ce que la ligne pèse sur un mois : un montant annuel est divisé par 12. */
+export function lineCents(
   sheet: Sheet,
   line: BudgetLine,
   month: number,
   owner: Owner | null,
-) =>
-  portion(toCents(carried(sheet, line, month) ?? "", line.kind), line.share, owner);
+) {
+  const cents = toCents(carried(sheet, line, month) ?? "", line.kind);
+  const monthly = line.yearly ? Math.round(cents / 12) : cents;
+  return portion(monthly, line.share, owner);
+}
 
 export const extraCents = (extra: Extra, owner: Owner | null) =>
   portion(toCents(extra.amount, extra.kind), extra.share, owner);

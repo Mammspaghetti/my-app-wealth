@@ -36,11 +36,16 @@ function SharedTag({ share = 100, viewer }: { share?: number; viewer: Owner }) {
   );
 }
 
+function YearlyTag() {
+  return <span className="block px-3 text-xs font-normal text-muted">Annuel ÷ 12</span>;
+}
+
 function LineHeader({ sheet, line, viewer, hint }: { sheet: Sheet; line: BudgetLine; viewer: Owner | null; hint: string }) {
   if (viewer !== null)
     return (
       <th className="px-3 py-2 text-left">
         {line.name || "Sans nom"}
+        {line.yearly && <YearlyTag />}
         <SharedTag share={line.share} viewer={viewer} />
       </th>
     );
@@ -66,6 +71,7 @@ function LineHeader({ sheet, line, viewer, hint }: { sheet: Sheet; line: BudgetL
           ×
         </button>
       </div>
+      {line.yearly && <YearlyTag />}
       <OwnerControl
         sheet={sheet}
         name={line.name}
@@ -111,6 +117,8 @@ function Row({
   hint,
   focus,
   tag,
+  yearly,
+  onYearly,
   share,
   cents,
   amount,
@@ -126,6 +134,9 @@ function Row({
   hint: string;
   focus: boolean;
   tag: string;
+  yearly?: boolean;
+  /** Présent seulement sur les dépenses constantes : choix mensuel ou annuel. */
+  onYearly?: (yearly: boolean) => void;
   share?: number;
   cents: number;
   amount: string;
@@ -143,6 +154,7 @@ function Row({
       <li className={ROW}>
         <span className="min-w-40 flex-1">
           {name || "Sans nom"}
+          {yearly && <span className="block text-xs text-muted">Annuel ÷ 12</span>}
           <SharedTag share={share} viewer={viewer} />
         </span>
         {badge}
@@ -162,7 +174,19 @@ function Row({
         value={name}
         onChange={(event) => onName(event.target.value)}
       />
-      {badge}
+      {onYearly ? (
+        <select
+          className="control w-28 shrink-0"
+          aria-label={`Fréquence de ${label}`}
+          value={yearly ? "year" : "month"}
+          onChange={(event) => onYearly(event.target.value === "year")}
+        >
+          <option value="month">Mensuel</option>
+          <option value="year">Annuel</option>
+        </select>
+      ) : (
+        badge
+      )}
       <input
         className="control num w-32 text-right"
         aria-label={`Montant de ${label}`}
@@ -182,6 +206,11 @@ function Row({
       >
         ×
       </button>
+      {yearly && (
+        <p className="num w-full text-right text-xs text-muted">
+          compté <Amount cents={cents} /> par mois
+        </p>
+      )}
     </li>
   );
 }
@@ -225,6 +254,12 @@ function Statement({ sheet, month, viewer }: { sheet: Sheet; month: number; view
                     hint={hint}
                     focus={line.id === lastBudgetId}
                     tag="Constant"
+                    yearly={line.yearly}
+                    onYearly={
+                      kind === "expense"
+                        ? (yearly) => updateLine(line.id, { yearly })
+                        : undefined
+                    }
                     share={line.share}
                     cents={lineCents(sheet, line, month, viewer)}
                     amount={value}

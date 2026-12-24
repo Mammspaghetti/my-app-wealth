@@ -1,5 +1,6 @@
 "use client";
 
+import { FileActions } from "./file-actions";
 import { save, signOut, useSyncStatus } from "./finance/store";
 
 const LABELS = {
@@ -30,10 +31,13 @@ export function SaveStatus() {
           Réessayer
         </button>
       )}
-      {process.env.NEXT_PUBLIC_STORAGE !== "browser" && status === "saved" && (
-        <button className="ghost py-0.5 text-xs" type="button" onClick={() => void signOut()}>
-          Se déconnecter
-        </button>
+      {status === "saved" && (
+        <>
+          {process.env.NEXT_PUBLIC_STORAGE === "browser" && <FileActions />}
+          <button className="ghost py-0.5 text-xs" type="button" onClick={() => void signOut()}>
+            Se déconnecter
+          </button>
+        </>
       )}
     </p>
   );
