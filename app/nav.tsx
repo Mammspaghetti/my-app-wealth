@@ -14,6 +14,7 @@ export function Nav() {
       href: `/${id}`,
       label: sheet ? groupName(sheet, id) : name,
     })),
+    { href: "/revenu", label: "Revenus" },
   ];
 
   return (

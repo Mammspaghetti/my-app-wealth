@@ -21,6 +21,18 @@ export type SubGroup = {
   collapsed?: boolean;
 };
 
+/** Revenu ou dépense constante ; ses montants sont dans `values`. */
+export type BudgetLine = {
+  id: string;
+  kind: "income" | "expense";
+  name: string;
+  /** Part du Compte 1, de 0 à 100. */
+  share?: number;
+};
+
+/** Entrée ou sortie d'argent propre à un seul mois. */
+export type Extra = BudgetLine & { month: number; amount: string };
+
 export type Sheet = {
   /** Premier mois affiché, encodé en `année * 12 + mois` (mois de 0 à 11). */
   firstMonth: number;
@@ -30,6 +42,8 @@ export type Sheet = {
   /** Noms des deux personnes ; vide tant qu'ils ne sont pas changés. */
   owners: string[];
   subgroups: SubGroup[];
+  budget: BudgetLine[];
+  extras: Extra[];
   /** Nom et état (réduit ou détaillé) de chaque groupe. */
   groups: Partial<Record<GroupId, { name?: string; collapsed?: boolean }>>;
   /** Valeurs saisies, indexées par `cellKey`. */
@@ -46,6 +60,8 @@ const EMPTY_SHEET: Sheet = {
   columns: [],
   owners: [],
   subgroups: [],
+  budget: [],
+  extras: [],
   groups: {},
   values: {},
 };
@@ -107,7 +123,8 @@ export type SyncStatus =
   | "saved"
   | "conflict"
   | "save-error"
-  | "load-error";
+  | "load-error"
+  | "locked";
 
 let cache: Sheet | null = null;
 let status: SyncStatus = "loading";
@@ -164,6 +181,46 @@ function adopt(saved: { revision: number; sheet: LegacySheet }) {
   mirror();
 }
 
+/**
+ * Plus de session : on n'affiche rien. La copie du navigateur est effacée, sauf
+ * s'il reste des changements que le serveur n'a pas reçus.
+ */
+function lock() {
+  local(() => {
+    if (!dirty && localStorage.getItem(PENDING_KEY) === null)
+      localStorage.removeItem(STORAGE_KEY);
+  });
+  if (!dirty) cache = null;
+  setStatus("locked");
+}
+
+/** Renvoie un message d'erreur, ou `null` si la connexion a réussi. */
+export async function signIn(password: string) {
+  try {
+    const response = await fetch("/api/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    if (response.status === 401) return "Mot de passe incorrect.";
+    if (response.status === 503)
+      return "Aucun mot de passe défini : lancez « npm run mot-de-passe » dans le terminal.";
+    if (!response.ok) return `Connexion impossible (${response.status}).`;
+  } catch {
+    return "Le serveur ne répond pas.";
+  }
+  setStatus("loading");
+  // Des changements attendaient la reconnexion : ils partent d'abord.
+  if (dirty) await save();
+  else await refresh();
+  return null;
+}
+
+export async function signOut() {
+  await fetch("/api/auth", { method: "DELETE" });
+  lock();
+}
+
 export async function refresh() {
   if (dirty || saving) return;
   if (BROWSER_ONLY) {
@@ -173,6 +230,7 @@ export async function refresh() {
   }
   try {
     const response = await fetch(API, { cache: "no-store" });
+    if (response.status === 401) return lock();
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const saved = await response.json();
     // Une saisie faite pendant la lecture l'emporte.
@@ -234,6 +292,10 @@ export async function save() {
         local(() => localStorage.setItem(BACKUP_KEY, JSON.stringify(cache)));
         adopt(await response.json());
         result = "conflict";
+      } else if (response.status === 401) {
+        dirty = true;
+        result = "locked";
+        break;
       } else if (response.ok) {
         confirmed((await response.json()).revision);
       } else {
@@ -296,7 +358,7 @@ function subscribe(listener: () => void) {
 export const useSheet = () =>
   useSyncExternalStore(
     subscribe,
-    () => cache,
+    () => (status === "locked" ? null : cache),
     () => null,
   );
 

@@ -54,7 +54,7 @@ function ValueCell({
 }
 
 /** Le cadre commun : boutons de mois, grille défilante et colonne des mois. */
-function MonthGrid({
+export function MonthGrid({
   sheet,
   head,
   cells,

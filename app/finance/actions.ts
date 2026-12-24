@@ -1,3 +1,4 @@
+import { keepConstants } from "./budget-actions";
 import { moveColumn, type GroupId } from "./groups";
 import { monthLabel } from "./months";
 import type { Owner } from "./owners";
@@ -151,7 +152,11 @@ export function removeMonth(sheet: Sheet, month: number) {
   const hasValues = Object.entries(sheet.values).some(
     ([key, value]) => belongs(key) && value !== "",
   );
-  if (hasValues && !confirm(`Supprimer ${monthLabel(month)} et ses valeurs ?`))
+  const hasExtras = sheet.extras.some((extra) => extra.month === month);
+  if (
+    (hasValues || hasExtras) &&
+    !confirm(`Supprimer ${monthLabel(month)} et ses valeurs ?`)
+  )
     return;
 
   updateSheet((current) => ({
@@ -161,8 +166,13 @@ export function removeMonth(sheet: Sheet, month: number) {
         ? current.firstMonth + 1
         : current.firstMonth,
     monthCount: current.monthCount - 1,
+    extras: current.extras.filter((extra) => extra.month !== month),
     values: Object.fromEntries(
-      Object.entries(current.values).filter(([key]) => !belongs(key)),
+      Object.entries(
+        month === current.firstMonth
+          ? keepConstants(current, month)
+          : current.values,
+      ).filter(([key]) => !belongs(key)),
     ),
   }));
 }

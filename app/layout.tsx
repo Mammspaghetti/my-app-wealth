@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { LoginDialog } from "./login-dialog";
 import { Nav } from "./nav";
 import { SaveStatus } from "./save-status";
 import { Sidebar } from "./sidebar";
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <SaveStatus />
         </header>
         <div className="mx-auto flex w-full max-w-[1760px] flex-col gap-4 px-4 pt-4 lg:flex-row lg:items-start lg:pt-0">
+          <LoginDialog />
           <Sidebar />
           <main className="flex min-w-0 flex-1 flex-col gap-4 pt-2 pb-12 lg:pt-6">
             {children}

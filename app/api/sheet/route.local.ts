@@ -1,24 +1,19 @@
+import { isLoggedIn } from "../auth/session";
+import { forbidden, isJson, isLocal } from "../security";
 import { read, write } from "./storage";
 
-// Pas de mot de passe : l'API ne répond qu'à l'ordinateur lui-même. Vérifier
-// `Host` bloque aussi un site web qui ferait pointer son domaine vers 127.0.0.1.
-function isLocal(request: Request) {
-  const host = request.headers.get("host")?.replace(/:\d+$/, "");
-  return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
-}
-
-const forbidden = () => new Response("Accès local uniquement", { status: 403 });
+const unauthorized = () => new Response("Connexion requise", { status: 401 });
 
 export async function GET(request: Request) {
   if (!isLocal(request)) return forbidden();
+  if (!isLoggedIn(request)) return unauthorized();
   return Response.json(await read());
 }
 
 export async function PUT(request: Request) {
   if (!isLocal(request)) return forbidden();
-  // Impose une requête CORS préalable à tout autre site.
-  if (!request.headers.get("content-type")?.startsWith("application/json"))
-    return new Response("JSON attendu", { status: 415 });
+  if (!isLoggedIn(request)) return unauthorized();
+  if (!isJson(request)) return new Response("JSON attendu", { status: 415 });
 
   const body = await request.json().catch(() => null);
   const sheet = body?.sheet;

@@ -1,6 +1,6 @@
 "use client";
 
-import { save, useSyncStatus } from "./finance/store";
+import { save, signOut, useSyncStatus } from "./finance/store";
 
 const LABELS = {
   loading: "",
@@ -12,6 +12,7 @@ const LABELS = {
   conflict: "Modifié ailleurs : dernière version rechargée, ressaisissez votre changement",
   "save-error": "Non enregistré",
   "load-error": "",
+  locked: "",
 };
 
 export function SaveStatus() {
@@ -27,6 +28,11 @@ export function SaveStatus() {
       {failed && (
         <button className="ghost py-0.5 text-xs" type="button" onClick={() => void save()}>
           Réessayer
+        </button>
+      )}
+      {process.env.NEXT_PUBLIC_STORAGE !== "browser" && status === "saved" && (
+        <button className="ghost py-0.5 text-xs" type="button" onClick={() => void signOut()}>
+          Se déconnecter
         </button>
       )}
     </p>

@@ -25,6 +25,8 @@ export function SheetGate({ children }: { children: (sheet: Sheet) => ReactNode 
       </div>
     );
 
+  // La fenêtre de connexion couvre la page.
+  if (status === "locked") return null;
   if (!sheet) return <p className="text-muted">Chargement…</p>;
   if (sheet.monthCount === 0) return <StartMonthForm />;
   return (

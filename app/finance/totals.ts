@@ -24,9 +24,8 @@ export const isFilled = (sheet: Sheet, month: number, columns: Column[]) =>
 export function latestMonth(sheet: Sheet, columns: Column[]) {
   const filled = monthsOf(sheet).filter((m) => isFilled(sheet, m, columns));
   const now = currentMonth();
-  return (
-    filled.findLast((month) => month <= now) ?? filled.at(-1) ?? sheet.firstMonth
-  );
+  const thisMonth = monthsOf(sheet).includes(now) ? now : sheet.firstMonth;
+  return filled.findLast((month) => month <= now) ?? filled.at(-1) ?? thisMonth;
 }
 
 /** Écart avec `back` mois plus tôt, ou `null` si l'un des deux n'est pas saisi. */
