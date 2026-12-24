@@ -89,7 +89,11 @@ function migrate(saved: LegacySheet): Sheet {
 /*
  * La référence est le fichier tenu par `/api/sheet`. `localStorage` garde une
  * copie de secours, pour ne rien perdre si un enregistrement échoue.
+ *
+ * Sur le site statique (GitHub Pages) il n'y a pas de serveur : `localStorage`
+ * est alors le seul stockage.
  */
+const BROWSER_ONLY = process.env.NEXT_PUBLIC_STORAGE === "browser";
 const API = "/api/sheet";
 /** Révision sur laquelle reposent des changements pas encore enregistrés. */
 const PENDING_KEY = `${STORAGE_KEY}:pending`;
@@ -134,8 +138,14 @@ const localSheet = () =>
     return raw ? migrate({ ...EMPTY_SHEET, ...JSON.parse(raw) }) : null;
   });
 
+/** Renvoie `false` si le navigateur refuse d'écrire. */
 function mirror() {
-  local(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(cache)));
+  return (
+    local(() => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+      return true;
+    }) ?? false
+  );
 }
 
 function confirmed(next: number) {
@@ -156,6 +166,11 @@ function adopt(saved: { revision: number; sheet: LegacySheet }) {
 
 export async function refresh() {
   if (dirty || saving) return;
+  if (BROWSER_ONLY) {
+    cache = localSheet() ?? EMPTY_SHEET;
+    setStatus("saved");
+    return;
+  }
   try {
     const response = await fetch(API, { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -194,6 +209,11 @@ export async function refresh() {
 
 /** Un seul envoi à la fois ; les saisies faites entre-temps partent ensuite. */
 export async function save() {
+  if (BROWSER_ONLY) {
+    dirty = !mirror();
+    setStatus(dirty ? "save-error" : "saved");
+    return;
+  }
   if (saving) return;
   saving = true;
   setStatus("saving");
@@ -233,6 +253,10 @@ export function updateSheet(change: (sheet: Sheet) => Sheet) {
   if (!cache) return;
   cache = change(cache);
   dirty = true;
+  if (BROWSER_ONLY) {
+    void save();
+    return;
+  }
   local(() => {
     if (localStorage.getItem(PENDING_KEY) === null)
       localStorage.setItem(PENDING_KEY, String(revision));
@@ -243,7 +267,8 @@ export function updateSheet(change: (sheet: Sheet) => Sheet) {
 }
 
 function onStorage(event: StorageEvent) {
-  if (event.key === REVISION_KEY) void refresh();
+  if (event.key === (BROWSER_ONLY ? STORAGE_KEY : REVISION_KEY))
+    void refresh();
 }
 
 function onBeforeUnload(event: BeforeUnloadEvent) {

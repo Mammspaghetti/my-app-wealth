@@ -5,7 +5,10 @@ import { save, useSyncStatus } from "./finance/store";
 const LABELS = {
   loading: "",
   saving: "Enregistrement…",
-  saved: "✓ Enregistré",
+  saved:
+    process.env.NEXT_PUBLIC_STORAGE === "browser"
+      ? "✓ Enregistré dans ce navigateur"
+      : "✓ Enregistré",
   conflict: "Modifié ailleurs : dernière version rechargée, ressaisissez votre changement",
   "save-error": "Non enregistré",
   "load-error": "",
