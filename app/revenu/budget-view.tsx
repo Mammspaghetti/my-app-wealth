@@ -16,9 +16,9 @@ import { SheetGate } from "../finance/sheet-gate";
 import { cellKey, useSheet, type BudgetLine, type Sheet } from "../finance/store";
 import { percentFor, useViewer } from "../finance/view";
 
-const KINDS: { kind: Kind; title: string; add: string; hint: string }[] = [
-  { kind: "income", title: "Revenus", add: "+ Revenu constant", hint: "Salaire…" },
-  { kind: "expense", title: "Dépenses", add: "+ Dépense constante", hint: "Loyer…" },
+const KINDS: { kind: Kind; title: string; add: string; hint: string; once: string }[] = [
+  { kind: "income", title: "Revenus", add: "+ Revenu constant", hint: "Salaire…", once: "Cadeau des parents, prime…" },
+  { kind: "expense", title: "Dépenses", add: "+ Dépense constante", hint: "Loyer…", once: "Réparation, vacances…" },
 ];
 
 export function BudgetView() {
@@ -101,96 +101,202 @@ function LineCell({ sheet, line, month, viewer }: { sheet: Sheet; line: BudgetLi
   );
 }
 
-/** Cadeaux, primes, imprévus : des lignes propres à un seul mois. */
-function Extras({ sheet, month, viewer }: { sheet: Sheet; month: number; viewer: Owner | null }) {
-  const extras = sheet.extras.filter(
-    (extra) => extra.month === month && concerns(extra.share, viewer),
-  );
+const ROW = "flex flex-wrap items-center gap-2 border-b border-line py-1.5";
+
+/** Une ligne du relevé : libellé, nature, montant, propriétaire. */
+function Row({
+  sheet,
+  viewer,
+  name,
+  hint,
+  focus,
+  tag,
+  share,
+  cents,
+  amount,
+  placeholder,
+  onName,
+  onAmount,
+  onShare,
+  onRemove,
+}: {
+  sheet: Sheet;
+  viewer: Owner | null;
+  name: string;
+  hint: string;
+  focus: boolean;
+  tag: string;
+  share?: number;
+  cents: number;
+  amount: string;
+  placeholder: string;
+  onName: (name: string) => void;
+  onAmount: (amount: string) => void;
+  onShare: (share: number) => void;
+  onRemove: () => void;
+}) {
+  const label = name || "sans nom";
+  const badge = <span className="eyebrow w-20 shrink-0">{tag}</span>;
+
+  if (viewer !== null)
+    return (
+      <li className={ROW}>
+        <span className="min-w-40 flex-1">
+          {name || "Sans nom"}
+          <SharedTag share={share} viewer={viewer} />
+        </span>
+        {badge}
+        <span className="num w-32 text-right">
+          <Amount cents={cents} />
+        </span>
+      </li>
+    );
 
   return (
-    <section className="card">
+    <li className={ROW}>
+      <input
+        className="control min-w-40 flex-1"
+        aria-label="Libellé"
+        placeholder={hint}
+        autoFocus={focus}
+        value={name}
+        onChange={(event) => onName(event.target.value)}
+      />
+      {badge}
+      <input
+        className="control num w-32 text-right"
+        aria-label={`Montant de ${label}`}
+        aria-invalid={parseAmount(amount) === null}
+        placeholder={placeholder}
+        value={amount}
+        onChange={(event) => onAmount(event.target.value)}
+      />
+      <div className="w-36 [&>div]:p-0">
+        <OwnerControl sheet={sheet} name={name} share={share ?? 100} onChange={onShare} />
+      </div>
+      <button
+        className="cursor-pointer px-2 text-muted hover:text-negative"
+        type="button"
+        aria-label={`Supprimer ${label}`}
+        onClick={onRemove}
+      >
+        ×
+      </button>
+    </li>
+  );
+}
+
+/** Le relevé d'un mois : revenus, dépenses, puis ce qu'il reste. */
+function Statement({ sheet, month, viewer }: { sheet: Sheet; month: number; viewer: Owner | null }) {
+  const balance = balanceOf(sheet, month, viewer);
+
+  return (
+    <section className="card w-full max-w-3xl self-center">
       <div className="card-head">
-        <h2 className="eyebrow">Ponctuel · {monthLabel(month)}</h2>
-        <div className="flex gap-2">
-          <MonthSelect sheet={sheet} />
-          {viewer === null && (
-            <button className="btn" type="button" onClick={() => addExtra(month)}>
-              + Ajouter une ligne
-            </button>
-          )}
-        </div>
+        <h2 className="eyebrow">Relevé · {monthLabel(month)}</h2>
+        <MonthSelect sheet={sheet} />
       </div>
 
-      {extras.length === 0 && (
-        <p className="text-muted">
-          Rien ce mois-ci (cadeau des parents, prime, réparation…).
-        </p>
-      )}
-      <ul className="flex flex-col gap-2">
-        {extras.map((extra) => {
-          const label = extra.name || "sans nom";
-          if (viewer !== null)
-            return (
-              <li key={extra.id} className="flex items-center gap-3 border-b border-line py-1">
-                <span className="flex-1">
-                  {extra.name || "Sans nom"}
-                  <SharedTag share={extra.share} viewer={viewer} />
-                </span>
-                <span className="text-muted">
-                  {extra.kind === "income" ? "Entrée" : "Sortie"}
-                </span>
+      {KINDS.map(({ kind, title, add, hint, once }) => {
+        const lines = sheet.budget.filter(
+          (line) => line.kind === kind && concerns(line.share, viewer),
+        );
+        const extras = sheet.extras.filter(
+          (extra) => extra.month === month && extra.kind === kind && concerns(extra.share, viewer),
+        );
+        return (
+          <div key={kind} className="mb-6">
+            <div className="flex items-baseline justify-between border-b border-line pb-1">
+              <h3 className="text-base font-bold">{title}</h3>
+              <span className="num text-base font-bold">
+                <Amount cents={kind === "income" ? balance.income : balance.expense} />
+              </span>
+            </div>
+            <ul>
+              {lines.map((line) => {
+                const key = cellKey(month, line.id);
+                const value = sheet.values[key] ?? "";
+                return (
+                  <Row
+                    key={line.id}
+                    sheet={sheet}
+                    viewer={viewer}
+                    name={line.name}
+                    hint={hint}
+                    focus={line.id === lastBudgetId}
+                    tag="Constant"
+                    share={line.share}
+                    cents={lineCents(sheet, line, month, viewer)}
+                    amount={value}
+                    // En grisé : le montant repris des mois précédents.
+                    placeholder={carried(sheet, line, month) ?? "0,00"}
+                    onName={(name) => updateLine(line.id, { name })}
+                    onAmount={(amount) => setValue(key, amount)}
+                    onShare={(share) => updateLine(line.id, { share })}
+                    onRemove={() => removeLine(sheet, line)}
+                  />
+                );
+              })}
+              {extras.map((extra) => (
+                <Row
+                  key={extra.id}
+                  sheet={sheet}
+                  viewer={viewer}
+                  name={extra.name}
+                  hint={once}
+                  focus={extra.id === lastBudgetId}
+                  tag="Ce mois"
+                  share={extra.share}
+                  cents={extraCents(extra, viewer)}
+                  amount={extra.amount}
+                  placeholder="0,00"
+                  onName={(name) => updateExtra(extra.id, { name })}
+                  onAmount={(amount) => updateExtra(extra.id, { amount })}
+                  onShare={(share) => updateExtra(extra.id, { share })}
+                  onRemove={() => removeExtra(extra.id)}
+                />
+              ))}
+            </ul>
+            {lines.length + extras.length === 0 && <p className="py-2 text-muted">Rien pour l’instant.</p>}
+            {viewer === null && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button className="ghost" type="button" onClick={() => addLine(kind)}>
+                  {add}
+                </button>
+                <button className="ghost" type="button" onClick={() => addExtra(month, kind)}>
+                  + Seulement ce mois
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      <div className="border-t-2 border-line pt-3">
+        <div className="flex items-baseline justify-between">
+          <h3 className="text-base font-bold">Reste</h3>
+          <span className="num text-3xl font-bold">
+            <Amount cents={balance.rest} />
+          </span>
+        </div>
+        {viewer === null && (
+          <ul className="mt-2">
+            {OWNERS.map((owner) => (
+              <li key={owner} className="flex justify-between py-0.5">
+                <span className="text-muted">dont {ownerName(sheet, owner)}</span>
                 <span className="num">
-                  <Amount cents={extraCents(extra, viewer)} />
+                  <Amount cents={balanceOf(sheet, month, owner).rest} />
                 </span>
               </li>
-            );
-          return (
-            <li key={extra.id} className="flex flex-wrap items-start gap-2">
-              <input
-                className="control min-w-40 flex-1"
-                aria-label="Libellé"
-                placeholder="Cadeau des parents…"
-                autoFocus={extra.id === lastBudgetId}
-                value={extra.name}
-                onChange={(event) => updateExtra(extra.id, { name: event.target.value })}
-              />
-              <select
-                className="control"
-                aria-label={`Sens de ${label}`}
-                value={extra.kind}
-                onChange={(event) => updateExtra(extra.id, { kind: event.target.value as Kind })}
-              >
-                <option value="income">Entrée</option>
-                <option value="expense">Sortie</option>
-              </select>
-              <input
-                className="control num w-32 text-right"
-                aria-label={`Montant de ${label}`}
-                aria-invalid={parseAmount(extra.amount) === null}
-                placeholder="0,00"
-                value={extra.amount}
-                onChange={(event) => updateExtra(extra.id, { amount: event.target.value })}
-              />
-              <div className="w-40 [&>div]:p-0">
-                <OwnerControl
-                  sheet={sheet}
-                  name={extra.name}
-                  share={extra.share ?? 100}
-                  onChange={(share) => updateExtra(extra.id, { share })}
-                />
-              </div>
-              <button
-                className="cursor-pointer px-2 py-1.5 text-muted hover:text-negative"
-                type="button"
-                aria-label={`Supprimer ${label}`}
-                onClick={() => removeExtra(extra.id)}
-              >
-                ×
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+            ))}
+          </ul>
+        )}
+        <Comparisons month={month} variation={(back) => restVariation(sheet, month, viewer, back)} />
+        <p className="mt-3 text-xs text-muted">
+          Un montant « Constant » se répète les mois suivants (en grisé). Retapez-en
+          un pour le changer, ou 0 pour l’arrêter.
+        </p>
+      </div>
     </section>
   );
 }
@@ -199,69 +305,20 @@ function Budget() {
   const sheet = useSheet()!;
   const viewer = useViewer();
   const month = useMonth();
-  const balance = balanceOf(sheet, month, viewer);
   const groups = KINDS.map((entry) => ({
     ...entry,
     lines: sheet.budget.filter(
       (line) => line.kind === entry.kind && concerns(line.share, viewer),
     ),
   }));
-  const cards = [
-    { title: "Revenus", cents: balance.income },
-    { title: "Dépenses", cents: balance.expense },
-    { title: "Reste (revenus − dépenses)", cents: balance.rest },
-  ];
-
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-3">
-        {cards.map((card, index) => (
-          <section key={card.title} className="card">
-            <h2 className="eyebrow">{card.title} · {monthLabel(month)}</h2>
-            <p className="num mt-2 text-2xl">
-              <Amount cents={card.cents} />
-            </p>
-            {index === 2 && (
-              <>
-                {viewer === null && (
-                  <ul className="mt-2 text-xs">
-                    {OWNERS.map((owner) => (
-                      <li key={owner} className="flex justify-between">
-                        <span className="text-muted">{ownerName(sheet, owner)}</span>
-                        <span className="num">
-                          <Amount cents={balanceOf(sheet, month, owner).rest} />
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <Comparisons
-                  month={month}
-                  variation={(back) => restVariation(sheet, month, viewer, back)}
-                />
-              </>
-            )}
-          </section>
-        ))}
-      </div>
+      <Statement sheet={sheet} month={month} viewer={viewer} />
 
       <section className="card">
         <div className="card-head">
-          <h2 className="eyebrow">Constantes mensuelles</h2>
-          {viewer === null && (
-            <div className="flex flex-wrap gap-2">
-              {KINDS.map(({ kind, add }) => (
-                <button key={kind} className="btn" type="button" onClick={() => addLine(kind)}>
-                  {add}
-                </button>
-              ))}
-            </div>
-          )}
+          <h2 className="eyebrow">Récapitulatif</h2>
         </div>
-        <p className="mb-3 text-xs text-muted">
-          Saisissez un montant une fois : il se répète les mois suivants (en
-          grisé). Retapez-en un pour le changer, ou 0 pour l’arrêter.
-        </p>
         <MonthGrid
           sheet={{ ...sheet, viewer: viewer ?? undefined }}
           head={
@@ -304,7 +361,6 @@ function Budget() {
         </p>
       </section>
 
-      <Extras sheet={sheet} month={month} viewer={viewer} />
     </>
   );
 }

@@ -43,11 +43,11 @@ export function removeLine(sheet: Sheet, line: BudgetLine) {
   }));
 }
 
-export function addExtra(month: number) {
+export function addExtra(month: number, kind: Kind) {
   const id = newId();
   updateSheet((sheet) => ({
     ...sheet,
-    extras: [...sheet.extras, { id, month, kind: "income", name: "", amount: "" }],
+    extras: [...sheet.extras, { id, month, kind, name: "", amount: "" }],
   }));
 }
 
